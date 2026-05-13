@@ -1,0 +1,21 @@
+### Calibration_3m
+=====================================================
+MAC = 2e:53:1e:31:36:9a
+Reference distance = 3m
+Calibration starts at 20 seconds
+duration of standing at reference distance until 60 seconds
+
+### Calibration_1m
+=====================================================
+MAC = 19:4b:1e:39:d3:61
+Reference distance = 1m
+Calibration starts at 15 seconds
+duration of standing at reference distance until 50 seconds
+
+### Walking
+=====================================================
+MAC = 13:22:a2:dc:dc:38
+Start of walk : 17 seconds 
+Distance where walk begins: 0.1m
+End distance: 6m
+end time: 65s
