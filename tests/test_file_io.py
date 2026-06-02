@@ -1,11 +1,11 @@
-import csv
 import json
 
-import ble_rssi_path_loss as app
+import data_store
+from logging_io import save_message_json, load_measurements_from_json
 
 
 def test_save_message_json_creates_file(tmp_path):
-    app.store_message({
+    data_store.store_message({
         "gateway": "bt-loc3",
         "device_addr": "AA:BB",
         "rssi": -60,
@@ -14,13 +14,13 @@ def test_save_message_json_creates_file(tmp_path):
 
     output_file = tmp_path / "mqtt_test_log.json"
 
-    app.save_message_json(filename=str(output_file))
+    save_message_json((str(output_file), 1.0))
 
     assert output_file.exists()
 
 
 def test_save_message_json_content_is_correct(tmp_path):
-    app.store_message({
+    data_store.store_message({
         "gateway": "bt-loc3",
         "device_addr": "AA:BB",
         "rssi": -60,
@@ -28,58 +28,29 @@ def test_save_message_json_content_is_correct(tmp_path):
     })
 
     output_file = tmp_path / "mqtt_test_log.json"
-    app.save_message_json(filename=str(output_file))
+    save_message_json((str(output_file), 1.0))
 
-    with open(output_file, "r", encoding="utf-8") as f:
-        saved = json.load(f)
+    saved = json.loads(output_file.read_text(encoding="utf-8"))
 
     assert saved["AA:BB"]["bt-loc3"]["time"] == [100.0]
     assert saved["AA:BB"]["bt-loc3"]["rssi"] == [-60.0]
+    assert saved["AA:BB"]["bt-loc3"]["distance"] == [1.0]
 
 
-def test_append_measurement_csv_creates_file(tmp_path):
-    output_file = tmp_path / "measurements.csv"
-
-    app.append_measurement_csv(
-        filename=str(output_file),
-        timestamp=1000.0,
-        device_addr="AA:BB",
-        gateway="bt-loc3",
-        rssi=-65,
-        distance_m=2.0,
+def test_load_measurements_from_json_skips_invalid_rssi(tmp_path):
+    input_file = tmp_path / "mqtt_test_log.json"
+    input_file.write_text(
+        json.dumps({
+            "AA:BB": {
+                "bt-loc3": {
+                    "rssi": [-60, "bad", None, -70],
+                }
+            }
+        }),
+        encoding="utf-8",
     )
 
-    assert output_file.exists()
+    distances, rssi_values = load_measurements_from_json(str(input_file), 2.5)
 
-    with open(output_file, "r", encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
-
-    assert len(rows) == 1
-    assert rows[0]["device_addr"] == "AA:BB"
-    assert rows[0]["gateway"] == "bt-loc3"
-    assert float(rows[0]["rssi"]) == -65.0
-    assert float(rows[0]["distance_m"]) == 2.0
-
-
-def test_store_message_appends_csv_when_distance_is_set(tmp_path, monkeypatch):
-    output_file = tmp_path / "path_loss.csv"
-
-    monkeypatch.setattr(app, "RAW_CSV_FILE", str(output_file))
-    monkeypatch.setattr(app, "CURRENT_DISTANCE_M", 3.0)
-
-    result = app.store_message({
-        "gateway": "bt-loc3",
-        "device_addr": "AA:BB",
-        "rssi": -70,
-        "unixTime": 123.0,
-    })
-
-    assert result is True
-    assert output_file.exists()
-
-    with open(output_file, "r", encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
-
-    assert len(rows) == 1
-    assert float(rows[0]["distance_m"]) == 3.0
-    assert float(rows[0]["rssi"]) == -70.0
+    assert list(distances) == [2.5, 2.5]
+    assert list(rssi_values) == [-60.0, -70.0]

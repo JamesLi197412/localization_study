@@ -58,7 +58,9 @@ def update_live_rssi_plot(fig, axes):
         ax.set_xlabel("Time (s)")
         ax.set_ylabel("RSSI (dBm)")
         ax.grid(True)
-        ax.legend(loc="best")
+        handles, labels = ax.get_legend_handles_labels()
+        if handles:
+            ax.legend(handles, labels, loc="best")
 
     fig.suptitle("RSSI per Beacon")
     fig.tight_layout()

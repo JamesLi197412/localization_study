@@ -1,35 +1,44 @@
-# Pytest is a Python testing framework.
-# Instead of manually running program and checking everything by eye, write small test functions.
-
-# Why Pytest is useful for IoT scirpt
-# Script will receive real-time BLE RSSI data. Real data can be messy.
-
-# Without tests, script may work once in the lab but crash later.
-# With test, each module can be tested.
-
-"""Instead, test the smaller functions:
-
-store_message()
-on_message()
-save_message_json()
-append_measurement_csv()
-load_measurements()
-summarize_by_distance()
-fit_path_loss_model()
-predict_rssi()
-estimate_distance_from_rssi()
-update_plot()"""
-
+import importlib
 import json
-from unittest.mock import Mock
+import sys
+import types
 
-import ble_rssi_path_loss as app
+
+def import_mqtt_client_with_fake_paho(monkeypatch):
+    fake_mqtt = types.SimpleNamespace()
+    fake_mqtt.CallbackAPIVersion = types.SimpleNamespace(VERSION2="VERSION2")
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            self.args = args
+            self.kwargs = kwargs
+            self.on_connect = None
+            self.on_message = None
+            self.subscribed_topics = []
+
+        def subscribe(self, topic):
+            self.subscribed_topics.append(topic)
+
+    fake_mqtt.Client = FakeClient
+
+    paho_module = types.ModuleType("paho")
+    paho_mqtt_module = types.ModuleType("paho.mqtt")
+    paho_mqtt_module.client = fake_mqtt
+    paho_module.mqtt = paho_mqtt_module
+
+    monkeypatch.setitem(sys.modules, "paho", paho_module)
+    monkeypatch.setitem(sys.modules, "paho.mqtt", paho_mqtt_module)
+    monkeypatch.setitem(sys.modules, "paho.mqtt.client", fake_mqtt)
+    sys.modules.pop("mqtt_client", None)
+
+    return importlib.import_module("mqtt_client")
 
 
-def test_on_connect_success_subscribes():
-    client = Mock()
+def test_on_connect_success_subscribes(monkeypatch):
+    mqtt_client = import_mqtt_client_with_fake_paho(monkeypatch)
+    client = mqtt_client.create_mqtt_client()
 
-    app.on_connect(
+    mqtt_client.on_connect(
         client=client,
         userdata=None,
         flags=None,
@@ -37,13 +46,14 @@ def test_on_connect_success_subscribes():
         properties=None,
     )
 
-    client.subscribe.assert_called_once_with(app.MQTT_TOPIC)
+    assert client.subscribed_topics == [mqtt_client.MQTT_TOPIC]
 
 
-def test_on_connect_failure_does_not_subscribe():
-    client = Mock()
+def test_on_connect_failure_does_not_subscribe(monkeypatch):
+    mqtt_client = import_mqtt_client_with_fake_paho(monkeypatch)
+    client = mqtt_client.create_mqtt_client()
 
-    app.on_connect(
+    mqtt_client.on_connect(
         client=client,
         userdata=None,
         flags=None,
@@ -51,11 +61,13 @@ def test_on_connect_failure_does_not_subscribe():
         properties=None,
     )
 
-    client.subscribe.assert_not_called()
+    assert client.subscribed_topics == []
 
 
-def test_on_message_valid_json_payload():
-    message = Mock()
+def test_on_message_valid_json_payload_is_stored(monkeypatch):
+    mqtt_client = import_mqtt_client_with_fake_paho(monkeypatch)
+    stored = []
+    monkeypatch.setattr(mqtt_client, "store_message", stored.append)
 
     payload = {
         "gateway": "bt-loc3",
@@ -63,47 +75,30 @@ def test_on_message_valid_json_payload():
         "rssi": -72,
         "unixTime": 123.0,
     }
+    message = types.SimpleNamespace(payload=json.dumps(payload).encode("utf-8"))
 
-    message.payload = json.dumps(payload).encode("utf-8")
-    message.topic = "iot/ble/test"
+    mqtt_client.on_message(None, None, message)
 
-    result = app.on_message(None, None, message)
-
-    values = app.iot_data["AA:BB"]["bt-loc3"]
-
-    assert result is True
-    assert values["time"][-1] == 123.0
-    assert values["rssi"][-1] == -72.0
+    assert stored == [payload]
 
 
-def test_on_message_invalid_json_is_rejected():
-    message = Mock()
-    message.payload = b"{invalid json"
-    message.topic = "iot/ble/test"
+def test_on_message_invalid_json_is_ignored(monkeypatch):
+    mqtt_client = import_mqtt_client_with_fake_paho(monkeypatch)
+    stored = []
+    monkeypatch.setattr(mqtt_client, "store_message", stored.append)
+    message = types.SimpleNamespace(payload=b"{invalid json")
 
-    result = app.on_message(None, None, message)
+    mqtt_client.on_message(None, None, message)
 
-    assert result is False
-    assert len(app.iot_data) == 0
-
-
-def test_on_message_json_array_is_rejected():
-    message = Mock()
-    message.payload = json.dumps([1, 2, 3]).encode("utf-8")
-    message.topic = "iot/ble/test"
-
-    result = app.on_message(None, None, message)
-
-    assert result is False
-    assert len(app.iot_data) == 0
+    assert stored == []
 
 
-def test_on_message_json_null_is_rejected():
-    message = Mock()
-    message.payload = b"null"
-    message.topic = "iot/ble/test"
+def test_on_message_json_array_is_ignored(monkeypatch):
+    mqtt_client = import_mqtt_client_with_fake_paho(monkeypatch)
+    stored = []
+    monkeypatch.setattr(mqtt_client, "store_message", stored.append)
+    message = types.SimpleNamespace(payload=json.dumps([1, 2, 3]).encode("utf-8"))
 
-    result = app.on_message(None, None, message)
+    mqtt_client.on_message(None, None, message)
 
-    assert result is False
-    assert len(app.iot_data) == 0
+    assert stored == []

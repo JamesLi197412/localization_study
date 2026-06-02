@@ -1,22 +1,32 @@
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "src"
+
+for path in (str(SRC), str(ROOT)):
+    if path not in sys.path:
+        sys.path.insert(0, path)
+
+import matplotlib
+
+matplotlib.use("Agg")
+
 import pytest
-import mqtt_receiver as app
+import matplotlib.pyplot as plt
 
 
 @pytest.fixture(autouse=True)
-def reset_global_state():
-    """
-    Run before and after every test.
+def clear_global_iot_data():
+    """Keep tests independent by clearing the global in-memory store."""
+    import data_store
 
-    Why:
-    Your script uses global iot_data.
-    Without cleanup, one test can affect another test.
-    """
-    app.iot_data.clear()
-    app.CURRENT_DISTANCE_M = None
-    app.TARGET_DEVICE_ADDR = None
+    with data_store.data_lock:
+        data_store.iot_data.clear()
+
+    plt.close("all")
 
     yield
 
-    app.iot_data.clear()
-    app.CURRENT_DISTANCE_M = None
-    app.TARGET_DEVICE_ADDR = None
+    with data_store.data_lock:
+        data_store.iot_data.clear()
